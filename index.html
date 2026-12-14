@@ -97,6 +97,17 @@ details.sdet>summary::after{content:"›";margin-left:auto;color:var(--soft);fon
 details.sdet[open]>summary::after{transform:rotate(90deg)}
 details.sdet>summary small{font-weight:400;color:var(--soft)}
 .sdet .in{padding:0 0 10px}
+.facrec{background:#fff;color:#111;border-radius:10px;padding:12px;margin-top:10px;font-size:14px}
+.facrec .k{display:block;font-size:11px;color:#777;font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin-top:8px}
+.facrec .k:first-child{margin-top:0}
+.facrec table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+.facrec th{background:#111;color:#fff;text-align:left;padding:6px;font-weight:600}.facrec td{padding:6px;border-bottom:1px solid #ddd;vertical-align:top}
+.facrec .r{text-align:right;white-space:nowrap}
+.facrec .ftot{display:flex;justify-content:space-between;background:#C45A1C;color:#fff;font-weight:800;padding:8px 10px;border-radius:6px;margin-top:10px;font-size:16px}
+.facrec .mention{font-size:12px;color:#555;margin:6px 0 0}
+.faccheck{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+.faccheck input[type=checkbox]{width:20px;height:20px}.faccheck input[type=date]{width:auto}
+.pill.fac{background:var(--ok);color:#062}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
 .card h2{margin:0 0 10px;font-size:1.02rem}
 .card h3{margin:0;font-size:.95rem}
@@ -296,7 +307,7 @@ function vProjets(){
   const list = DB.projets.map(p => { const c = calc(p); return `
     <button class="pitem" type="button" data-open="${p.id}">
       <div class="n"><b>${esc(p.nom || "Projet sans nom")}</b><span class="muted small">${esc(p.clientNom||"")} · ${esc(p.date)} · ${p.ouvrages.map(o=>esc(TYPES[o.type].label)).join(", ")}</span></div>
-      <span class="pill s${p.statut}">${STATUTS[p.statut]}</span>
+      ${p.facture && p.facture.fait ? `<span class="pill fac">Facturé${p.facture.date ? " " + esc(fDate(p.facture.date)) : ""}</span>` : `<span class="pill s${p.statut}">${STATUTS[p.statut]}</span>`}
       <span class="p">${fE(c.total)}</span>
     </button>`; }).join("");
   main.innerHTML = `
@@ -415,6 +426,8 @@ function vProjet(){
     </div>
   </div>
 
+  ${facCard(p, c)}
+
   <div class="card"><h2>Notes</h2><textarea id="p_notes" rows="3" placeholder="Infos du client, points à vérifier…">${esc(p.notes)}</textarea>
     <div class="row" style="margin-top:12px"><button class="btn danger sm" type="button" id="delP">Supprimer ce projet</button></div>
   </div>`;
@@ -433,6 +446,7 @@ function vProjet(){
   main.querySelectorAll("[data-cx]").forEach(b => b.onclick = () => { p.cx = +b.dataset.cx; save(); vProjet(); });
   main.querySelectorAll("[data-ph]").forEach(b => b.onchange = () => { p.phases = p.phases || {}; p.phases[b.dataset.ph] = b.checked; save(); vProjet(); });
   main.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { p.mode = b.dataset.mode; save(); vProjet(); });
+  facBind(p, c);
   main.querySelector("#addO").onclick = () => { p.ouvrages.push({id:uid(), type:"gc", q:{}, kg:""}); save(); vProjet(); };
   main.querySelector("#delP").onclick = function(){
     if(this.dataset.sure){ DB.projets = DB.projets.filter(x => x !== p); DB.cur = null; go("projets"); }
@@ -546,6 +560,75 @@ function vBilan(){
     ${rows.map(m => { const x = mois[m]; return `<tr><td>${nomMois(m)}</td><td class="r num">${x.n}</td><td class="r num">${fH(x.hEst)}</td><td class="r num">${fH(x.hReel)}</td><td class="r num">${fN(x.kg/1000,2)}</td><td class="r num">${fE(x.eur)}</td><td class="r num">${x.kg>0?fN(x.eur/(x.kg/1000),0):"—"}</td></tr>`; }).join("")}
   </tbody></table></div>`:`<p class="muted" style="margin:0">Le bilan se remplit avec tes projets.</p>`}</div>
   <div class="card"><h2>Repères du marché</h2><p class="muted small" style="margin:0">Dessin Advance Steel en France : 45 à 60 € HT/h pour un profil expérimenté. Charpente de bâtiment : environ 1,5 à 3 h par tonne. Étude du 04/11/2026.</p></div>`;
+}
+
+/* ================= Ma facture pour Romain (recopiée dans Abby) =================
+   Le logiciel ne crée PAS de facture : pas de numéro, pas de PDF, pas de banque.
+   Il prépare les infos à recopier dans Abby. Infos de l'entreprise de Romain : DB.settings.ent (synchronisées). */
+const ENT_CHAMPS = [["nom","Nom de l'entreprise"],["adr","Adresse"],["cp","Code postal"],["ville","Ville"],["siren","SIREN"],["tva","N° de TVA (si elle en a un)"],["mail","E-mail"]];
+const ent = () => DB.settings.ent || {};
+const fE2 = n => n.toLocaleString("fr-FR", {minimumFractionDigits:2, maximumFractionDigits:2}) + " €";
+const fDate = d => { const m = String(d||"").match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? m[3] + "/" + m[2] + "/" + m[1] : d; };
+function entCard(){
+  const e = ent();
+  return `<div class="card" id="entCard"><h2>Entreprise de Romain (pour mes factures)</h2>
+    <p class="muted small" style="margin:0 0 6px">À remplir une seule fois. Sert au bouton « Préparer ma facture pour Romain ».</p>
+    <div class="grid">${ENT_CHAMPS.map(([k,l]) => `<label class="f${k==="adr"||k==="nom"||k==="mail"?" wide":""}"><span>${l}</span><input data-ent="${k}" value="${esc(e[k]||"")}"${k==="mail"?' type="email"':""}></label>`).join("")}</div>
+  </div>`;
+}
+function entBind(){
+  main.querySelectorAll("[data-ent]").forEach(i => i.onchange = () => { const e = DB.settings.ent = Object.assign({}, ent()); e[i.dataset.ent] = i.value.trim(); save(); });
+}
+function facData(p, c){
+  const e = ent(), r = x => Math.round(x * 100) / 100, lignes = [];
+  if(c.mode === "tonne" && c.kg > 0){
+    const t = Math.round(c.kg) / 1000, pu = r(c.prix / t);
+    lignes.push({d:"Plans charpente métallique (prix à la tonne)", q:t, u:"t", pu, tot:r(t * pu)});
+  } else {
+    c.phases.filter(x => x.on).forEach(x => { const q = r(x.h); lignes.push({d:x.l, q, u:"h", pu:r(c.taux), tot:r(q * c.taux)}); });
+  }
+  if(c.hRevis > 0){ const q = r(c.hRevis); lignes.push({d:"Révisions des plans", q, u:"h", pu:r(c.taux), tot:r(q * c.taux)}); }
+  const total = r(lignes.reduce((s,l) => s + l.tot, 0));
+  const ref = (p.nom || "Projet sans nom") + (p.endgo && p.endgo.num ? " · devis Endgo " + p.endgo.num : "");
+  const cli1 = [e.nom, e.adr, [e.cp, e.ville].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
+  const cli2 = [e.siren ? "SIREN " + e.siren : "", e.tva ? "TVA " + e.tva : "", e.mail].filter(Boolean).join(" · ");
+  return {e, lignes, total, ref, cli1, cli2};
+}
+function facTexte(f){
+  const q = l => fN(l.q, l.u === "t" ? 3 : 2) + " " + l.u;
+  return ["CLIENT", f.cli1, f.cli2, "", "RÉFÉRENCE", f.ref, "", "LIGNES (désignation · quantité · prix unitaire · total)",
+    ...f.lignes.map(l => `${l.d} · ${q(l)} · ${fE2(l.pu)}${l.u==="t"?"/t":"/h"} · ${fE2(l.tot)}`),
+    "", "TOTAL : " + fE2(f.total), "TVA non applicable, art. 293 B du CGI"].filter((x,i,a) => x !== "" || a[i-1] !== "").join("\n");
+}
+let facOuvert = null;
+function facCard(p, c){
+  if(p.client !== "romain") return "";
+  const fa = p.facture || {}, f = facData(p, c), open = facOuvert === p.id;
+  const q = l => fN(l.q, l.u === "t" ? 3 : 2) + " " + l.u;
+  return `<div class="card" id="facCard"><h2>Ma facture pour Romain</h2>
+    <button class="btn primary" type="button" id="facBtn" style="width:100%">🧾 ${open ? "Fermer le récapitulatif" : "Préparer ma facture pour Romain"}</button>
+    ${open ? `${f.e.nom ? "" : `<div class="hint" style="margin-top:10px">Les infos de l'entreprise de Romain ne sont pas remplies. <button class="btn sm ghost" type="button" id="facEnt">Les remplir</button></div>`}
+    <div class="facrec">
+      <span class="k">Client</span><div>${esc(f.cli1) || "—"}${f.cli2 ? "<br>" + esc(f.cli2) : ""}</div>
+      <span class="k">Référence</span><div>${esc(f.ref)}</div>
+      <table><tr><th>Désignation</th><th class="r">Qté</th><th class="r">PU</th><th class="r">Total</th></tr>
+      ${f.lignes.map(l => `<tr><td>${esc(l.d)}</td><td class="r">${q(l)}</td><td class="r">${fE2(l.pu)}/${l.u}</td><td class="r">${fE2(l.tot)}</td></tr>`).join("")}</table>
+      <div class="ftot"><span>Total</span><span>${fE2(f.total)}</span></div>
+      <p class="mention">TVA non applicable, art. 293 B du CGI</p>
+    </div>
+    <button class="btn primary" type="button" id="facCopy" style="width:100%;margin-top:10px">📋 Copier</button>
+    <p class="muted small" style="margin:8px 0 0">Pas de numéro, pas de PDF, pas de banque : c'est Abby qui s'en charge.</p>` : ""}
+    <label class="faccheck"><input type="checkbox" id="facFait"${fa.fait ? " checked" : ""}> <span>Facture faite dans Abby le</span> <input type="date" id="facDate" value="${esc(fa.date||"")}"></label>
+  </div>`;
+}
+function facBind(p, c){
+  const b = main.querySelector("#facBtn"); if(!b) return;
+  b.onclick = () => { facOuvert = facOuvert === p.id ? null : p.id; vProjet(); const k = main.querySelector("#facCard"); if(k) k.scrollIntoView({block:"start"}); };
+  const cp = main.querySelector("#facCopy"); if(cp) cp.onclick = function(){ copy(facTexte(facData(p, c)), this); };
+  const fe = main.querySelector("#facEnt"); if(fe) fe.onclick = () => go("reglages");
+  const fait = main.querySelector("#facFait"), dt = main.querySelector("#facDate");
+  fait.onchange = () => { p.facture = Object.assign({}, p.facture, {fait:fait.checked}); if(fait.checked && !p.facture.date) p.facture.date = today(); save(); vProjet(); };
+  dt.onchange = () => { p.facture = Object.assign({}, p.facture, {date:dt.value}); if(dt.value) p.facture.fait = true; save(); vProjet(); };
 }
 
 /* ================= Liaison automatique avec Devis ENDGO =================
@@ -738,7 +821,9 @@ function vReglages(){
   <div class="card"><details class="sdet"><summary>Coefficients de complexité (boutons 1 à 5)</summary><div class="in">
     ${cx.map((v,i) => row((i+1) + " · " + CX_LABELS[i], "", `data-cxv="${i}"`, v, "× heures")).join("")}
   </div></details></div>
+  ${entCard()}
   <p class="muted small" style="text-align:center;margin:0">Synchro, liaison ENDGO et sauvegarde : menu ☰ en haut.</p>`;
+  entBind();
   const on = (sel, fn) => main.querySelectorAll(sel).forEach(i => i.onchange = () => { fn(i); save(); const e = main.querySelector("#exBat"); if(e) e.innerHTML = exBat(); });
   on("#s_taux", i => st.taux = num(i.value, SET_DEF.taux));
   on("#s_coef", i => st.coefPlans = num(i.value, SET_DEF.coefPlans));
